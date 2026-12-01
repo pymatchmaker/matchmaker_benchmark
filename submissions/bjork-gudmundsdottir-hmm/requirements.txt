@@ -1,0 +1,2 @@
+# No dependencies beyond the benchmark environment: numpy, and for the pitch
+# HMM scipy and two helper functions of matchmaker.prob.hmm.
