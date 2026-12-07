@@ -637,6 +637,7 @@
       <button class="tab" data-source="all" aria-pressed="false">All</button>
     </div>
     <div class="controls">
+      <div class="chips" role="group" aria-label="Dataset" id="dataset-chips"></div>
       <div class="chips" role="group" aria-label="Input">
         <button class="chip" data-input="all" aria-pressed="true">All inputs</button>
         <button class="chip" data-input="midi" aria-pressed="false">MIDI</button>
@@ -796,6 +797,8 @@ const METRIC_GROUPS = [
 let entries = [];
 let source = "reference";
 let input = "all";
+// The dataset whose pieces the board shows; set to the first one on load.
+let dataset = null;
 let sort = { key: "tracking_rate", dir: "desc" };
 
 const el = (id) => document.getElementById(id);
@@ -1511,25 +1514,25 @@ function boardHead(inputType) {
 }
 
 function datasetBoards(shown) {
-  const datasets = [...new Set(shown.flatMap((e) => Object.keys(e.datasets || {})))].sort();
-  return datasets.map((dataset) => {
-    const rows = shown.filter((e) => e.datasets?.[dataset])
-      .map((e) => alignmentRates({ ...e, ...e.datasets[dataset], whole: e }))
-      .map((row) => (row.frozen_amt ? { ...row, rtf: null } : row));
-    const boards = Object.keys(AR_TOLERANCES).map((inputType) => {
-      const typed = rows.filter((row) => row.input_type === inputType);
-      return typed.length ? `
-        <h3>${INPUT_NAMES[inputType]}</h3>
-        <div class="table-wrap">
-          <table class="board">${boardHead(inputType)}<tbody>${boardRows(typed)}</tbody></table>
-        </div>` : "";
-    }).join("");
-    return `
-      <section class="dataset-board">
-        <h2>${escapeHtml(datasetName(dataset))} <span>· ${rows[0].n_pieces} pieces</span></h2>
-        ${boards}
-      </section>`;
+  const name = dataset;
+  const rows = shown.filter((e) => e.datasets?.[name])
+    .map((e) => alignmentRates({ ...e, ...e.datasets[name], whole: e }))
+    .map((row) => (row.frozen_amt ? { ...row, rtf: null } : row));
+  if (!rows.length) return "";
+  const boards = Object.keys(AR_TOLERANCES).map((inputType) => {
+    const typed = rows.filter((row) => row.input_type === inputType);
+    return typed.length ? `
+      <h3>${INPUT_NAMES[inputType]}</h3>
+      <div class="table-wrap">
+        <table class="board">${boardHead(inputType)}<tbody>${boardRows(typed)}</tbody></table>
+      </div>` : "";
   }).join("");
+  const title = datasetName(name);
+  return `
+    <section class="dataset-board">
+      <h2>${escapeHtml(title)} <span>· ${rows[0].n_pieces} pieces</span></h2>
+      ${boards}
+    </section>`;
 }
 
 function render() {
@@ -1703,6 +1706,18 @@ loadBoard().then((board) => {
   // Followers replaying frozen AMT output: their RTF leaves out the transcription.
   entries.forEach((e) => { e.frozen_amt = e.method?.startsWith("amt-") || false; });
   const pieces = entries.length ? entries[0].n_pieces : 0;
+  const datasets = [...new Set(entries.flatMap((e) => Object.keys(e.datasets || {})))].sort();
+  dataset = datasets[0] || null;
+  el("dataset-chips").innerHTML = datasets.map((name) => `
+    <button class="chip" data-dataset="${escapeHtml(name)}" aria-pressed="${name === dataset}">${
+      escapeHtml(datasetName(name))}</button>`).join("");
+  document.querySelectorAll("[data-dataset]").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      dataset = chip.dataset.dataset;
+      press("[data-dataset]", chip);
+      render();
+    });
+  });
   el("provenance").innerHTML = [
     ["fold", board.fold],
     ["pieces", pieces],
