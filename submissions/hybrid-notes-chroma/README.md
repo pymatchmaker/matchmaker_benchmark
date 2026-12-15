@@ -3,7 +3,7 @@
 Manuel Josué Malla Campoverde (Universidad Técnica de Machala);
 Gabrielly ([gabyxsantos](https://github.com/gabyxsantos)),
 Lucas Dias Cler ([828lucas](https://github.com/828lucas)) and Felipe
-(Universidade Federal de Minas Gerais).
+([felapas](https://github.com/felapas)) (Universidade Federal de Minas Gerais).
 
 An audio score follower. The score is synthesized at its notated tempo and
 both it and the live audio are described frame by frame (50 frames per
