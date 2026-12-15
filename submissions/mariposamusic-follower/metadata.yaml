@@ -1,1 +1,14 @@
+name: mariposamusic-follower
+authors:
+  - Boris Luis Ramos (ICIMAF & University of Havana)
+input_type: midi
+description: >
+  THIS IS JUST AN INDIVIDUAL FAST TEST I RAN REGARDING MIDI
+  Windowed online DTW over pitch plus pitch-class features, with an asymmetric
+  search window, penalties for staying and skipping, and a forward
+  re-localisation step that recovers the position after a sustained mismatch.
 
+eval_fold_untouched: true
+
+tuned_on: [valid]
+external_data: none
