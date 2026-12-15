@@ -1,0 +1,26 @@
+# Required -----------------------------------------------------------------
+name: CRP chroma + online DTW         # shown on the leaderboard
+authors:
+  - Fernando Tonucci
+input_type: audio                     # must match solution.py
+description: >
+  Online DTW (one cost column per audio frame, local window, bounded forward
+  step) on timbre-robust CRP chroma features (Mueller and Ewert, 2010): log
+  semitone energies from an 8192-sample causal window, with the lowest DCT
+  coefficients along pitch removed to discard the spectral envelope, folded
+  to 12 pitch classes. The score side is the synthesized score through the
+  same processor.
+
+# Required declaration. By setting this to true you state that the eval fold
+# was not used to develop, tune, select or validate this submission.
+eval_fold_untouched: true
+
+# Optional -----------------------------------------------------------------
+license: Apache-2.0
+tuned_on: [valid]
+external_data: none
+notes: >
+  Made during the LAMIR 2026 alignment tutorial hackathon, starting from the
+  tutorial's online DTW follower. Numpy and scipy only. On the valid fold
+  (Colab CPU) it tracked 20/20 pieces, mean beat error 0.303, median 0.096,
+  real-time factor 0.054.
