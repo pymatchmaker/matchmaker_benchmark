@@ -188,7 +188,7 @@ times out counts as lost.
 
 ### Ranking
 
-Rows are ordered by **tracking rate first, median beat error second**.
+Rows are ordered by **tracking rate first, mean beat error second**.
 
 Ranking on accuracy alone would reward a follower that gives up on every hard
 piece, because accuracy is only measured where it stayed with the performance.

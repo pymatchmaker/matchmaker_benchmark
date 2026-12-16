@@ -18,7 +18,7 @@ on asap" — and are cut from the same rows, so the two can never disagree.
 
 Ranking
 -------
-Rows are ordered by *tracking rate* first and median beat error second.
+Rows are ordered by *tracking rate* first and mean beat error second.
 Accuracy is only reported over the pieces a submission actually tracked, so
 ranking on accuracy alone would reward a follower that bails out of every hard
 piece. Tracking rate is therefore the primary key, and the accuracy columns
@@ -203,11 +203,11 @@ def row_from_metrics(metrics: dict) -> dict:
 
 
 def sort_key(row: dict):
-    """Tracking rate first (descending), then median beat error (ascending)."""
-    median_b = row.get("median_b")
+    """Tracking rate first (descending), then mean beat error (ascending)."""
+    mean_b = row.get("mean_b")
     return (
         -(row.get("tracking_rate") or 0.0),
-        median_b if median_b is not None else float("inf"),
+        mean_b if mean_b is not None else float("inf"),
         row["submission"],
     )
 
@@ -385,7 +385,7 @@ def build(fold: str = LEADERBOARD_FOLD) -> dict:
             input_type: condition["components"]
             for input_type, condition in conditions.items()
         },
-        "ranking": "tracking_rate desc, then median_b asc",
+        "ranking": "tracking_rate desc, then mean_b asc",
         "metrics": {
             "tracking_rate": "share of pieces followed to the end within tolerance",
             "median_b": "median absolute beat error, pooled over tracked pieces",
