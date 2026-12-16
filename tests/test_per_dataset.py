@@ -145,6 +145,9 @@ def results(tmp_path, merged, monkeypatch):
             record["submission"] = name
             record["datasets"] = {"asap": record["datasets"]["asap"]}
             record["datasets"]["asap"]["summary_tracked"]["median_b"] = 0.1
+            record["datasets"]["asap"]["summary_tracked"]["mean_b"] = (
+                record["datasets"]["asap"]["summary_tracked"].get("mean_b") or 0.0
+            ) + 0.1
         d = results / "submissions" / name
         d.mkdir(parents=True)
         (d / "metrics.json").write_text(json.dumps(record))

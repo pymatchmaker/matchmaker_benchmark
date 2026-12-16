@@ -226,13 +226,13 @@
      huge intrinsic width up through its <td>, and the columns above drift
      apart to accommodate it. With it, the colgroup below decides the widths
      and the nested table scrolls inside its own container.
-     min-width is the fixed columns (1026px) plus room for the submission
+     min-width is the fixed columns (1096px) plus room for the submission
      column, which gets what is left: below it, narrow screens scroll the
      table sideways instead of squeezing that column to nothing. */
   table.board {
     border-collapse: collapse;
     width: 100%;
-    min-width: 1266px;
+    min-width: 1336px;
     table-layout: fixed;
   }
 
@@ -254,12 +254,25 @@
     user-select: none;
   }
   table.board > thead th:first-child, table.board > thead th:nth-child(2) { text-align: left; }
+  /* headers never wrap: fixed column widths, the table scrolls sideways when narrow */
+  table.board > thead th { white-space: nowrap; }
   table.board > thead th:hover { color: var(--accent); }
   table.board > thead th .arrow { opacity: 0; margin-left: 4px; }
   table.board > thead th[aria-sort] { color: var(--accent); }
   table.board > thead th[aria-sort] .arrow { opacity: 1; }
   thead th[aria-sort="ascending"] .arrow::after { content: "\25B4"; }
   thead th[aria-sort="descending"] .arrow::after { content: "\25BE"; }
+  /* two-level sort: "1" on the sorted column, "2" on the MeanAE tie-break, out of flow */
+  table.board > thead th[data-tiebreak] { color: color-mix(in srgb, var(--accent) 50%, var(--ink)); }
+  table.board > thead th .arrow { position: relative; }
+  table.board > thead th .arrow::before {
+    position: absolute; left: 100%; top: -0.3em;
+    font-size: 0.68em; font-weight: 700; line-height: 1;
+  }
+  table.board > thead.two-level th[aria-sort] .arrow::before { content: "1"; }
+  table.board > thead th[data-tiebreak] .arrow { opacity: 1; }
+  /* no arrow glyph here, so pull the number back over the arrow's left margin */
+  table.board > thead th[data-tiebreak] .arrow::before { content: "2"; left: calc(100% - 3px); }
 
   table.board > tbody td {
     padding: 14px 14px;
@@ -637,6 +650,7 @@
       <button class="tab" data-source="all" aria-pressed="false">All</button>
     </div>
     <div class="controls">
+      <div class="chips" role="group" aria-label="Dataset" id="dataset-chips"></div>
       <div class="chips" role="group" aria-label="Input">
         <button class="chip" data-input="all" aria-pressed="true">All inputs</button>
         <button class="chip" data-input="midi" aria-pressed="false">MIDI</button>
@@ -651,8 +665,8 @@
       <col><!-- submission: takes the remaining space -->
       <col style="width:72px">
       <col style="width:150px">
-      <col style="width:104px">
-      <col style="width:100px">
+      <col style="width:140px">
+      <col style="width:134px">
       <col style="width:120px">
       <col style="width:120px">
       <col style="width:136px">
@@ -664,8 +678,8 @@
         <th data-key="name" data-dir="asc" scope="col">Submission<span class="arrow"></span></th>
         <th data-key="input_type" data-dir="asc" scope="col">Input<span class="arrow"></span></th>
         <th data-key="tracking_rate" data-dir="desc" scope="col">Tracked ↑<span class="arrow"></span></th>
-        <th data-key="mean_b" data-dir="asc" scope="col">Beat error (mean) ↓<span class="arrow"></span></th>
-        <th data-key="median_b" data-dir="asc" scope="col">Beat error (med) ↓<span class="arrow"></span></th>
+        <th data-key="mean_b" data-dir="asc" scope="col">MeanAE (beat) ↓<span class="arrow"></span></th>
+        <th data-key="median_b" data-dir="asc" scope="col">MedAE (beat) ↓<span class="arrow"></span></th>
         <th data-key="ar_strict" data-dir="desc" scope="col">AR &le; <span class="tolerance"></span> ↑<span class="arrow"></span></th>
         <th data-key="ar_loose" data-dir="desc" scope="col">AR &le; <span class="tolerance"></span> ↑<span class="arrow"></span></th>
         <th data-key="smoothness" data-dir="desc" scope="col">Smoothness ↑<span class="arrow"></span></th>
@@ -685,7 +699,7 @@
         <dd>Share of pieces the score follower never lost: no 30-second window has a
           median error above 0.1 musical beat (MIDI) or 1.0 (audio). The other
           columns cover successfully tracked pieces only.</dd>
-        <dt>Beat error</dt>
+        <dt>MeanAE / MedAE (beat)</dt>
         <dd>Mean and median absolute position error, in denominator-note beats.
           MIDI medians are often 0, since most onsets land exactly.</dd>
         <dt>AR</dt>
@@ -716,7 +730,7 @@
     <section>
       <h2>Datasets</h2>
       <dl>
-        <dt><a href="https://github.com/fosfrancesco/asap-dataset">ASAP</a></dt>
+        <dt><a href="https://github.com/CPJKU/asap-dataset">ASAP</a></dt>
         <dd>Test split only; audio from MAESTRO concert recordings <a href="#ref-3">[3]</a>.</dd>
         <dt><a href="https://github.com/huispaty/batik_plays_mozart">Batik-plays-Mozart</a></dt>
         <dd>Audio from the MIDI replayed on a Disklavier <a href="#ref-4">[4]</a>.</dd>
@@ -747,9 +761,11 @@
           <i>IEEE/ACM Trans. Audio, Speech, Lang. Process.</i>, vol. 32,
           pp. 5106–5116, 2024.</dd>
         <dt id="ref-3">[3]</dt>
-        <dd>F. Foscarin, A. McLeod, P. Rigaux, F. Jacquemard, and M. Sakai, “ASAP: A
-          dataset of aligned scores and performances for piano transcription,” in
-          <i>Proc. ISMIR</i>, 2020.</dd>
+        <dd>S. D. Peter, C. E. Cancino-Chacón, F. Foscarin, A. P. McLeod, F. Henkel,
+          E. Karystinaios, and G. Widmer, “<a href="https://transactions.ismir.net/articles/10.5334/tismir.149">Automatic
+          note-level score-to-performance alignments in the ASAP dataset</a>,”
+          <i>Trans. Int. Soc. Music Inf. Retr.</i>,
+          vol. 6, no. 1, pp. 27–42, 2023.</dd>
         <dt id="ref-4">[4]</dt>
         <dd>P. Hu and G. Widmer, “The Batik-plays-Mozart corpus: Linking performance to
           score to musicological annotations,” in <i>Proc. ISMIR</i>, 2023.</dd>
@@ -794,6 +810,8 @@ const METRIC_GROUPS = [
 let entries = [];
 let source = "reference";
 let input = "all";
+// The dataset whose pieces the board shows; set to the first one on load.
+let dataset = null;
 let sort = { key: "tracking_rate", dir: "desc" };
 
 const el = (id) => document.getElementById(id);
@@ -876,17 +894,44 @@ function errorSeries(piece) {
   return out;
 }
 
+// 952 s reads badly on a 15-minute piece: time axes show min:sec, with the seconds on hover
+function minSec(seconds) {
+  const s = Math.round(seconds), sign = s < 0 ? "-" : "", a = Math.abs(s);
+  return `${sign}${Math.floor(a / 60)}:${String(a % 60).padStart(2, "0")}`;
+}
+
 function svgAxes(W, H, PAD, xr, yr, xLabel, yLabel, yFormat) {
+  const timeAxis = /\(s\)\s*$/.test(xLabel);
+  const xTick = (v) => timeAxis
+    ? `<title>${v.toFixed(0)} s</title>${minSec(v)}` : v.toFixed(0);
+  if (timeAxis) xLabel = xLabel.replace(/\(s\)\s*$/, "(min:sec)");
   const sx = (v) => PAD.l + ((v - xr[0]) / (xr[1] - xr[0] || 1)) * (W - PAD.l - PAD.r);
   const sy = (v) => H - PAD.b - ((v - yr[0]) / (yr[1] - yr[0] || 1)) * (H - PAD.t - PAD.b);
-  const ticks = (lo, hi, n) =>
-    Array.from({ length: n + 1 }, (_, i) => lo + ((hi - lo) * i) / n);
+  // round tick values inside the data range: 1-2-5 steps, or clock steps on a time axis
+  const TIME_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
+  const ticks = (lo, hi, n, time = false) => {
+    const raw = (hi - lo) / n || 1;
+    const pow = 10 ** Math.floor(Math.log10(raw));
+    const step = time
+      ? (TIME_STEPS.find((s) => s >= raw) ?? Math.ceil(raw / 3600) * 3600)
+      : [1, 2, 5, 10].map((m) => m * pow).find((s) => s >= raw);
+    const out = [];
+    for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + step * 1e-9; v += step) {
+      out.push(Math.abs(v) < step * 1e-9 ? 0 : v);
+    }
+    // a time axis always labels the end; a round tick too close to it gives way
+    if (time && out[out.length - 1] !== hi) {
+      if (out.length && hi - out[out.length - 1] < step * 0.45) out.pop();
+      out.push(hi);
+    }
+    return out;
+  };
   const grid = [
-    ...ticks(xr[0], xr[1], 6).map((v) =>
+    ...ticks(xr[0], xr[1], 8, timeAxis).map((v) =>
       `<line x1="${sx(v).toFixed(1)}" y1="${PAD.t}" x2="${sx(v).toFixed(1)}" y2="${H - PAD.b}"
              stroke="var(--rule)" stroke-width="1"/>
-       <text x="${sx(v).toFixed(1)}" y="${H - PAD.b + 13}" text-anchor="middle">${v.toFixed(0)}</text>`),
-    ...ticks(yr[0], yr[1], 4).map((v) =>
+       <text x="${sx(v).toFixed(1)}" y="${H - PAD.b + 13}" text-anchor="middle">${xTick(v)}</text>`),
+    ...ticks(yr[0], yr[1], 6).map((v) =>
       `<line x1="${PAD.l}" y1="${sy(v).toFixed(1)}" x2="${W - PAD.r}" y2="${sy(v).toFixed(1)}"
              stroke="var(--rule)" stroke-width="1"/>
        <text x="${PAD.l - 6}" y="${(sy(v) + 3).toFixed(1)}" text-anchor="end">${yFormat(v)}</text>`),
@@ -1218,7 +1263,7 @@ function metricReadout(detail, piece, other, otherDetail) {
   return legend + `<div class="metric-grid">${blocks.join("")}</div>`;
 }
 
-async function fillDetail(entry, container) {
+async function fillDetail(entry, container, boardDataset = null) {
   container.innerHTML = '<p class="plot-hint">Loading the full record…</p>';
   const detail = await loadDetail(entry);
   if (!detail) {
@@ -1235,7 +1280,7 @@ async function fillDetail(entry, container) {
     tab: "pieces", sort: null, dir: "asc", selected: null, other: null,
     pool: "tracked",
     // A dataset name narrows the piece table to that dataset; null is all.
-    dataset: null,
+    dataset: boardDataset,
   };
 
   container.innerHTML = `
@@ -1447,6 +1492,8 @@ function compareRows(a, b) {
   if (NUMERIC.has(sort.key)) {
     const x = a?.[sort.key] ?? Infinity;
     const y = b?.[sort.key] ?? Infinity;
+    // equal on the sorted column: lower mean beat error first, as the leaderboard ranks
+    if (x === y) return (a?.mean_b ?? Infinity) - (b?.mean_b ?? Infinity);
     return (x - y) * dir;
   }
   return String(a[sort.key] ?? "").localeCompare(String(b[sort.key] ?? "")) * dir;
@@ -1509,25 +1556,25 @@ function boardHead(inputType) {
 }
 
 function datasetBoards(shown) {
-  const datasets = [...new Set(shown.flatMap((e) => Object.keys(e.datasets || {})))].sort();
-  return datasets.map((dataset) => {
-    const rows = shown.filter((e) => e.datasets?.[dataset])
-      .map((e) => alignmentRates({ ...e, ...e.datasets[dataset], whole: e }))
-      .map((row) => (row.frozen_amt ? { ...row, rtf: null } : row));
-    const boards = Object.keys(AR_TOLERANCES).map((inputType) => {
-      const typed = rows.filter((row) => row.input_type === inputType);
-      return typed.length ? `
-        <h3>${INPUT_NAMES[inputType]}</h3>
-        <div class="table-wrap">
-          <table class="board">${boardHead(inputType)}<tbody>${boardRows(typed)}</tbody></table>
-        </div>` : "";
-    }).join("");
-    return `
-      <section class="dataset-board">
-        <h2>${escapeHtml(datasetName(dataset))} <span>· ${rows[0].n_pieces} pieces</span></h2>
-        ${boards}
-      </section>`;
+  const name = dataset;
+  const rows = shown.filter((e) => e.datasets?.[name])
+    .map((e) => alignmentRates({ ...e, ...e.datasets[name], whole: e }))
+    .map((row) => (row.frozen_amt ? { ...row, rtf: null } : row));
+  if (!rows.length) return "";
+  const boards = Object.keys(AR_TOLERANCES).map((inputType) => {
+    const typed = rows.filter((row) => row.input_type === inputType);
+    return typed.length ? `
+      <h3>${INPUT_NAMES[inputType]}</h3>
+      <div class="table-wrap">
+        <table class="board">${boardHead(inputType)}<tbody>${boardRows(typed)}</tbody></table>
+      </div>` : "";
   }).join("");
+  const title = datasetName(name);
+  return `
+    <section class="dataset-board" data-dataset="${escapeHtml(name)}">
+      <h2>${escapeHtml(title)} <span>· ${rows[0].n_pieces} pieces</span></h2>
+      ${boards}
+    </section>`;
 }
 
 function render() {
@@ -1542,6 +1589,13 @@ function render() {
     } else {
       th.removeAttribute("aria-sort");
     }
+    // mark MeanAE as the tie-break column unless it is the sorted column itself
+    const tiebreak = th.dataset.key === "mean_b" && sort.key !== "mean_b";
+    th.toggleAttribute("data-tiebreak", tiebreak);
+    th.closest("thead").classList.toggle("two-level", sort.key !== "mean_b");
+    th.title = th.dataset.key === sort.key && sort.key !== "mean_b"
+      ? "Sorted by this column; ties are broken by mean beat error (lower first)"
+      : tiebreak ? "Tie-break: lower mean beat error first" : "";
   });
 
   empty.hidden = shown.length > 0;
@@ -1566,7 +1620,7 @@ function wireRows() {
         const entry = entries.find((e) => e.submission === row.dataset.key);
         if (entry && body && !body.dataset.loaded) {
           body.dataset.loaded = "1";
-          fillDetail(entry, body);
+          fillDetail(entry, body, row.closest("section.dataset-board")?.dataset.dataset || null);
         }
       }
     };
@@ -1701,6 +1755,18 @@ loadBoard().then((board) => {
   // Followers replaying frozen AMT output: their RTF leaves out the transcription.
   entries.forEach((e) => { e.frozen_amt = e.method?.startsWith("amt-") || false; });
   const pieces = entries.length ? entries[0].n_pieces : 0;
+  const datasets = [...new Set(entries.flatMap((e) => Object.keys(e.datasets || {})))].sort();
+  dataset = datasets[0] || null;
+  el("dataset-chips").innerHTML = datasets.map((name) => `
+    <button class="chip" data-dataset="${escapeHtml(name)}" aria-pressed="${name === dataset}">${
+      escapeHtml(datasetName(name))}</button>`).join("");
+  document.querySelectorAll("[data-dataset]").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      dataset = chip.dataset.dataset;
+      press("[data-dataset]", chip);
+      render();
+    });
+  });
   el("provenance").innerHTML = [
     ["fold", board.fold],
     ["pieces", pieces],
