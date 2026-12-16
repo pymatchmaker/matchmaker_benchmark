@@ -68,6 +68,14 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends fluidsynth libsndfile1 ffmpeg
           pip install -r requirements-eval.txt
+      - name: Pre-fetch MuseScore soundfont over HTTPS
+        # partitura downloads MuseScore_General.sf3 over FTP on import, which can time out.
+        run: |
+          sf_dir="$(python -c 'import importlib.util, pathlib; print(pathlib.Path(importlib.util.find_spec("partitura").submodule_search_locations[0]) / "assets")')"
+          mkdir -p "$sf_dir"
+          [ -f "$sf_dir/MuseScore_General.sf3" ] || curl -fsSL --retry 3 --connect-timeout 15 \
+            https://ftp.osuosl.org/pub/musescore/soundfont/MuseScore_General/MuseScore_General.sf3 \
+            -o "$sf_dir/MuseScore_General.sf3"
       - name: Run frozen diagnostic cases
         run: |
           python matchmaker_eval/run_diagnostics.py run \

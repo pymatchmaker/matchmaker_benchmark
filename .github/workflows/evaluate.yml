@@ -178,6 +178,15 @@ jobs:
             pip install -r "${{ matrix.job.target }}/requirements.txt"
           fi
 
+      - name: Pre-fetch MuseScore soundfont over HTTPS
+        # partitura downloads MuseScore_General.sf3 over FTP on import, which can time out.
+        run: |
+          sf_dir="$(python -c 'import importlib.util, pathlib; print(pathlib.Path(importlib.util.find_spec("partitura").submodule_search_locations[0]) / "assets")')"
+          mkdir -p "$sf_dir"
+          [ -f "$sf_dir/MuseScore_General.sf3" ] || curl -fsSL --retry 3 --connect-timeout 15 \
+            https://ftp.osuosl.org/pub/musescore/soundfont/MuseScore_General/MuseScore_General.sf3 \
+            -o "$sf_dir/MuseScore_General.sf3"
+
       - name: Check out the benchmark data
         # MATCHMAKER_DATA_TOKEN grants read access to the data repository if it is private.
         if: vars.MATCHMAKER_DATA_DIR == ''
