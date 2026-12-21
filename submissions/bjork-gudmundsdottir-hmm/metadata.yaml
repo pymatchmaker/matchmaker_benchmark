@@ -1,0 +1,61 @@
+name: Transcribe twice, follow with a pitch HMM (two streaming transcribers + banded pitch HMM)
+authors:
+  - Matthias Nagl
+  - Klaus Lex
+  - Kevin Eberl
+affiliation: Johannes Kepler University Linz (Music Informatics WS26)
+input_type: audio
+description: >
+  Two causal piano transcribers of our own, computed frame by frame in numpy,
+  turn the audio into notes while it arrives, as in our second submission
+  (bjork-gudmundsdottir-dual). One looks 5 frames ahead (notes final after
+  166 ms), the other does not (46 ms). New here: Matchmaker's pitch HMM
+  (pthmm, default arguments, with a banded forward step) follows the slower,
+  more reliable notes and decides where in the score the performer is, in
+  place of the event-level online time warping. The faster notes decide when
+  the next chords come: a fast chord moves the position one score chord
+  further, now only if one of its pitches belongs to that chord. Between
+  notes the position moves on at the followed tempo.
+license: Apache-2.0 for the code. anchor.npz and fast.npz hold weights we trained on MAESTRO v3, under CC BY-NC-SA 4.0 because of the training data, see README.md.
+
+# How this submission was developed.
+tuned_on: [valid]
+external_data: >
+  Both transcribers are trained by us on the MAESTRO v3.0.0 train split only
+  (Hawthorne et al., ICLR 2019), with the MAESTRO validation split for early
+  stopping and the onset thresholds. ASAP's audio are MAESTRO recordings: all
+  42 ASAP recordings of the benchmark folds (10 valid, 32 eval) are in
+  MAESTRO's test split, listed in asap_in_maestro.csv. That split was never
+  prepared or read, and our data preparation stops if any of the 42 appears in
+  the train or validation split. We used MAESTRO with the agreement of the
+  course instructor. No other data. The weights are the ones of
+  bjork-gudmundsdottir-dual.
+
+# Required declaration. See docs/eval-protocol.md, and "notes" below for what
+# we saw of the evaluation fold.
+eval_fold_untouched: true
+
+notes: >
+  What we saw of the evaluation fold: after our first two entries had been
+  evaluated we read the public leaderboard, its rows per dataset only. Our
+  entries lose pieces on Batik, and with the same AMT notes Matchmaker's
+  pitch HMM loses none there while its Arzt follower does. That was our
+  reason to try the pitch HMM in place of the Arzt follower. We did not open
+  the per-piece evaluation results and never ran anything on the evaluation
+  fold. The choice was made on the validation fold: with the notes of our
+  transcriber without lookahead the Arzt follower lost 6 pieces over 6 runs
+  and the pitch HMM 2, and a trace of the Chopin op. 38 excerpt showed the
+  Arzt follower running ahead on repeated chords. We asked the course
+  organisers before submitting an entry that the leaderboard prompted, and
+  they agreed. Validation fold, one run: 20 of 20 performances tracked, mean
+  of the per-piece median beat errors 0.013 beats (bjork-gudmundsdottir-dual
+  0.023, bjork-gudmundsdottir 0.085), mean of the per-piece mean beat errors
+  0.096 (0.159, 0.183). Both changes were developed on the validation fold,
+  after a close look at two of its pieces, so these numbers are not an
+  unbiased estimate. Neither change has a tuned setting: the pitch HMM runs
+  with Matchmaker's default arguments, and the banded step uses the 768
+  states on each side of the current one because a single transition cannot
+  reach further in double precision. It ended in the same state as
+  Matchmaker's PitchHMM after every one of 107,070 validation chords.
+  Real-time factor about 0.16 on the validation fold (two pieces at a time on
+  a 2-core machine).
