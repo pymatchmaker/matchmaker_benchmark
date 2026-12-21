@@ -1,0 +1,23 @@
+name: Score-informed onset tracker (audio)
+authors:
+  - Omar Kassem
+  - Furi Seino
+input_type: audio
+description: >
+  A piano onset CNN (madmom weights, run in numpy) gives note-onset probabilities every
+  20 ms. A causal Viterbi search over the score's onset events matches them to the notes
+  the score expects next. A causal boosted-tree reporter uses tempo, nearby score notes,
+  CNN probabilities and recent changes in harmonic energy to predict the score event.
+eval_fold_untouched: true
+
+affiliation: Johannes Kepler University Linz (Music Informatics WS 2026/27, team Yoko Kanno)
+license: Apache-2.0 (code only; the bundled model weights piano_cnn.npz keep their own license, see external_data)
+tuned_on: [valid]
+external_data: >
+  Development data outside the benchmark (no eval-fold recordings): (n)ASAP + MAESTRO v3
+  performances, Chopin competition, Jiang 2023, Kraisler and Benetos 2012 recordings, and
+  synthetic renders of performance MIDI. The reporter weights (event_predictor.npz) were
+  fitted on one half of the (n)ASAP + MAESTRO performances, split by composition. Onset CNN weights: madmom CNNPianoNoteProcessor
+  (trained on MAPS), repackaged unchanged as piano_cnn.npz; source
+  https://github.com/CPJKU/madmom_models, license CC BY-NC-SA 4.0
+  (https://creativecommons.org/licenses/by-nc-sa/4.0/).
