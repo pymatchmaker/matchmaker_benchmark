@@ -1,0 +1,25 @@
+name: Score-informed HMM follower (MIDI)
+authors:
+  - Omar Kassem
+  - Furi Seino
+input_type: midi
+description: >
+  Causal event-driven score-informed HMM for MIDI note-on streams with 128-bit
+  chord pitch-set bitmasks, recency-dependent insertion costs (absorbing rapid
+  trills/tremolos while penalising ignored fresh structural pitches), recent-pitch
+  ostinato skip discounting, asymmetric tempo model, and an event-driven causal
+  Smith-Waterman relocaliser, plus a causal note-identity reporter that outputs, per
+  note-on, the beat of the nearby score chord holding that pitch in a free slot.
+eval_fold_untouched: true
+
+affiliation: Johannes Kepler University Linz (Music Informatics WS 2026/27, team Yoko Kanno)
+license: Apache-2.0
+tuned_on: [valid]
+external_data: >
+  Development data outside the benchmark (no eval-fold recordings): (n)ASAP,
+  Chopin competition / cleaned aligned MIDI, Kraisler, and Benetos 2012 MIDI
+  performances. Parameters were tuned on one half of these (split by composition);
+  the other half was held out.
+notes: >
+  Pure Python + numpy + numba. Self-contained event-based MIDI input
+  (polling_period=None).
