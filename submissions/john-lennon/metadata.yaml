@@ -1,0 +1,33 @@
+# Required -----------------------------------------------------------------
+name: John Lennon - Dannenberg-inspired Score Follower with Grouped Performance Observations # shown on the leaderboard
+authors:
+  - Viktor Asenov
+input_type: midi                     # "midi" or "audio" — must match solution.py
+description: >
+  A Dannenberg-inspired online Dynamic Programming Score Follower that processes grouped MIDI pitch observations 
+  instead of individual note events. 
+  It preserves the original follower's alignment approach while 
+  extending the performance representation to handle simultaneous notes as a single observation.
+
+# Required declaration. By setting this to true you state that the eval fold
+# was not used to develop, tune, select or validate this submission.
+# Read docs/eval-protocol.md before you set it.
+eval_fold_untouched: true
+
+# Optional -----------------------------------------------------------------
+affiliation: Johannes Kepler University Linz, Institute of Computational Perception
+contact: viktor.asenov.au@gmail.com             # or an issue/discussion link
+# url: https://github.com/you/your-repo
+license: Apache-2.0
+tuned_on: [valid]                   # which folds you tuned on
+# Set true only if your follower is given the performance's measured tempo.
+# The default is that a tracker knows nothing about the performance; a run that
+# uses the tempo is marked with an asterisk on the leaderboard.
+# estimated_bpm: false
+external_data: none                  # any data used beyond this benchmark
+notes: >
+  Experimental extension of Dannenberg's dynamic programming approach.
+  Performance MIDI pitches are grouped into observations using a 25 ms polling period. 
+  Each observation is matched against compound score events containing pitches with the same score onset.
+  Multiple polling periods were evaluated: 5, 10, 15, 20, 25, 30, 35, 40, 50, 75, 100, and 150 ms. 
+  The final configuration uses 25 ms.
