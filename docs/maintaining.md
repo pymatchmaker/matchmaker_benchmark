@@ -30,8 +30,8 @@ leaderboard; the others upload a `benchmark-results-<fold>` artifact.
 
 | fold | what it runs |
 | --- | --- |
-| `eval` | the leaderboard, including the frozen-AMT followers in `data/amt_methods.yaml` |
-| `beyond_piano` | the non-piano corpora (audio) |
+| `eval` | the leaderboard: piano corpora (MIDI & audio, plus frozen-AMT in `data/amt_methods.yaml`) and non-piano corpora (audio only), stored per dataset under `submissions/<entry>-<dataset>/` |
+| `beyond_piano` | the non-piano subset alone (audio) |
 | `diagnostics` | the diagnostic suites, methods in `data/diagnosis_methods.yaml` |
 | `offline` | the offline reference |
 | `delay` | audio methods on the valid fold at playback speed |

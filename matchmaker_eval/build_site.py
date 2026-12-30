@@ -121,7 +121,8 @@ def write_pieces_zip(details_dir: Path, destination: Path, folder: str = None) -
         for row in rows:
             columns += [key for key in row if key not in columns]
 
-    methods = Counter((detail.get("input_type"), detail.get("method")) for detail, _ in entries)
+    unique = {(d.get("submission"), d.get("input_type")): d for d, _ in entries}
+    methods = Counter((d.get("input_type"), d.get("method")) for d in unique.values())
     files = {}
     for detail, rows in entries:
         input_type, name = detail.get("input_type"), detail.get("method")
@@ -136,7 +137,7 @@ def write_pieces_zip(details_dir: Path, destination: Path, folder: str = None) -
     with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as archive:
         for path in sorted(files):
             archive.writestr(f"{folder}/{path}", format_tsv(files[path], columns))
-    return len(entries)
+    return len(unique)
 
 
 def format_tsv(rows: list, columns: list) -> str:

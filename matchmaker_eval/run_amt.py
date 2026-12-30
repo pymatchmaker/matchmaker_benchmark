@@ -75,6 +75,11 @@ def main():
     eval_scoring_parts = rs.scoring_parts()
     rs.scoring_parts = lambda: eval_scoring_parts
     rs.run_piece = run_piece
+    # Frozen AMT transcriptions exist only for the piano pieces in manifest.json.
+    load_eval_fold = rs.load_fold
+    rs.load_fold = lambda fold, input_type=None: [
+        p for p in load_eval_fold(fold, input_type=input_type) if p.piece_id in cases
+    ]
     rs.builtin_metadata = lambda method, input_type: {
         "name": f"AMT + {args.method}", "input_type": "audio", "kind": "reference",
         "authors": ["Matchmaker benchmark"],

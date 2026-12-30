@@ -181,11 +181,13 @@ class TestMerging:
 
 
 def entry(
-    name: str, key, evaluated: str, components=None, tracking=1.0, input_type="midi"
+    name: str, key, evaluated: str, components=None, tracking=1.0, input_type="midi",
+    dataset="asap",
 ) -> dict:
-    """A complete eval-fold metrics.json, as leaderboard.collect() reads it."""
+    """A complete per-dataset eval-fold metrics.json, as leaderboard.collect() reads it."""
     return {
         "submission": name,
+        "dataset": dataset,
         "kind": "submission",
         "method": name,
         "metadata": {"name": name, "authors": ["a"]},
@@ -215,7 +217,7 @@ def results(tmp_path, monkeypatch):
     monkeypatch.setattr(L, "read_retractions", lambda: [])
 
     def add(record):
-        d = results / "submissions" / record["submission"]
+        d = results / "submissions" / f"{record['submission']}-{record['dataset']}"
         d.mkdir(parents=True, exist_ok=True)
         (d / "metrics.json").write_text(json.dumps(record))
 
@@ -230,7 +232,9 @@ class TestTheLeaderboard:
     def test_only_rows_with_the_newest_key_are_ranked(self, results):
         results(entry("old-ref", "ek1-aaaaaaaaaaaa", "2026-10-01T00:00:00+00:00", OLD))
         results(entry("new-ref", "ek1-bbbbbbbbbbbb", "2026-10-28T00:00:00+00:00", NEW, 0.5))
-        board = L.build()
+        index = L.build()
+        board = index["datasets"]["asap"]
+        assert index["evaluation_keys"] == {"asap": {"midi": "ek1-bbbbbbbbbbbb"}}
         assert board["evaluation_keys"] == {"midi": "ek1-bbbbbbbbbbbb"}
         assert [(e["submission"], e["rank"]) for e in board["entries"]] == [("new-ref", 1)]
         (earlier,) = board["earlier_conditions"]
@@ -241,7 +245,7 @@ class TestTheLeaderboard:
     def test_a_row_from_before_keys_is_not_ranked_with_keyed_rows(self, results):
         results(entry("legacy", None, "2026-10-01T00:00:00+00:00"))
         results(entry("new-ref", "ek1-bbbbbbbbbbbb", "2026-10-28T00:00:00+00:00", NEW))
-        board = L.build()
+        board = L.build()["datasets"]["asap"]
         assert [e["submission"] for e in board["entries"]] == ["new-ref"]
         (legacy,) = board["earlier_conditions"]
         assert legacy["submission"] == "legacy"
@@ -250,7 +254,7 @@ class TestTheLeaderboard:
     def test_without_any_key_every_row_is_ranked(self, results):
         results(entry("a", None, "2026-10-01T00:00:00+00:00"))
         results(entry("b", None, "2026-10-02T00:00:00+00:00", tracking=0.5))
-        board = L.build()
+        board = L.build()["datasets"]["asap"]
         assert [e["rank"] for e in board["entries"]] == [1, 2]
         assert board["earlier_conditions"] == []
 
@@ -260,7 +264,7 @@ class TestTheLeaderboard:
             "audio-ref", "ek1-cccccccccccc", "2026-10-28T01:00:00+00:00",
             {**OLD, "data_sha256": "a" * 64}, 0.5, "audio",
         ))
-        board = L.build()
+        board = L.build()["datasets"]["asap"]
         assert board["evaluation_keys"] == {
             "audio": "ek1-cccccccccccc", "midi": "ek1-aaaaaaaaaaaa",
         }
@@ -275,13 +279,20 @@ class TestTheLeaderboard:
             {**OLD, "data_sha256": "a" * 64}, input_type="audio",
         ))
         results(entry("midi-ref", "ek1-bbbbbbbbbbbb", "2026-10-28T00:00:00+00:00", NEW))
-        board = L.build()
+        board = L.build()["datasets"]["asap"]
         assert board["evaluation_keys"] == {"midi": "ek1-bbbbbbbbbbbb"}
         assert [e["submission"] for e in board["entries"]] == ["midi-ref"]
         (earlier,) = board["earlier_conditions"]
         assert earlier["submission"] == "audio-ref"
         # Compared on code only: MIDI's data hash says nothing about audio.
         assert earlier["evaluation_changed"] == ["scoring_sha256"]
+
+    def test_datasets_have_independent_evaluation_keys(self, results):
+        results(entry("a-ref", "ek1-aaaaaaaaaaaa", "2026-10-01T00:00:00+00:00", OLD, dataset="asap"))
+        results(entry("c-ref", "ek1-dddddddddddd", "2026-10-28T00:00:00+00:00", NEW, input_type="audio", dataset="chorale"))
+        index = L.build()
+        assert index["evaluation_keys"] == {"asap": {"midi": "ek1-aaaaaaaaaaaa"}, "chorale": {"audio": "ek1-dddddddddddd"}}
+        assert [e["submission"] for e in index["datasets"]["asap"]["entries"]] == ["a-ref"]
 
     def test_the_key_is_a_csv_column(self, results):
         results(entry("new-ref", "ek1-bbbbbbbbbbbb", "2026-10-28T00:00:00+00:00", NEW))

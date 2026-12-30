@@ -21,6 +21,7 @@ for _p in (REPO_ROOT, REPO_ROOT / "matchmaker_eval"):
         sys.path.insert(0, str(_p))
 
 import matchmaker_eval.leaderboard as L
+from dataset_results import split_run_by_dataset
 from merge_shards import merge
 from utils import dataset_summaries, pooled_summaries
 
@@ -116,13 +117,13 @@ class TestTheRecord:
         assert set(merged["datasets"]) == {"asap", "batik"}
         assert merged["datasets"]["asap"]["summary_tracked"]["median_b"] == 0.0
 
-    def test_the_row_flattens_every_dataset_like_the_headline(self, merged):
-        row = L.row_from_metrics(merged)
-        headline = L.metric_columns(merged)
-        assert set(row["datasets"]["batik"]) == set(headline)
-        assert row["datasets"]["batik"]["tracking_rate"] == 0.5
-        assert row["datasets"]["batik"]["n_failed"] == 1
-        assert row["datasets"]["asap"]["median_b"] == 0.0
+    def test_split_run_produces_one_record_per_dataset(self, tmp_path, merged):
+        assert split_run_by_dataset(tmp_path / "merged", tmp_path / "staged") == [
+            "demo-midi-asap", "demo-midi-batik",
+        ]
+        batik = json.loads((tmp_path / "staged" / "demo-midi-batik" / "metrics.json").read_text())
+        assert batik["dataset"] == "batik" and batik["n_failed"] == 1
+        assert [p["piece_id"] for p in batik["pieces"]] == ["batik/b", "batik/c"]
 
     def test_the_headline_is_pooled_over_the_whole_run(self, merged):
         row = L.row_from_metrics(merged)
@@ -139,48 +140,32 @@ def results(tmp_path, merged, monkeypatch):
     monkeypatch.setattr(L, "LEADERBOARD_JSON", results / "leaderboard.json")
     monkeypatch.setattr(L, "LEADERBOARD_CSV", results / "leaderboard.csv")
 
-    for name, record in (("demo-midi", merged), ("asap-only", dict(merged))):
-        if name == "asap-only":
-            record = json.loads(json.dumps(merged))
-            record["submission"] = name
-            record["datasets"] = {"asap": record["datasets"]["asap"]}
-            record["datasets"]["asap"]["summary_tracked"]["median_b"] = 0.1
-            record["datasets"]["asap"]["summary_tracked"]["mean_b"] = (
-                record["datasets"]["asap"]["summary_tracked"].get("mean_b") or 0.0
-            ) + 0.1
-        d = results / "submissions" / name
-        d.mkdir(parents=True)
-        (d / "metrics.json").write_text(json.dumps(record))
+    split_run_by_dataset(tmp_path / "merged", results / "submissions")
+    asap_only = json.loads(
+        (results / "submissions" / "demo-midi-asap" / "metrics.json").read_text()
+    )
+    asap_only["submission"] = "asap-only"
+    asap_only["summary_tracked"]["median_b"] = 0.1
+    asap_only["summary_tracked"]["mean_b"] = (
+        asap_only["summary_tracked"].get("mean_b") or 0.0
+    ) + 0.1
+    d = results / "submissions" / "asap-only-asap"
+    d.mkdir(parents=True)
+    (d / "metrics.json").write_text(json.dumps(asap_only))
     monkeypatch.setattr(L, "read_retractions", lambda: [])
     return results
 
 
 class TestDatasetBoards:
     def test_one_board_per_dataset_seen_in_any_run(self, results):
-        boards = L.dataset_boards(L.build())
+        boards = L.build()["datasets"]
         assert list(boards) == ["asap", "batik"]
         assert [e["submission"] for e in boards["batik"]["entries"]] == ["demo-midi"]
 
     def test_a_board_ranks_within_its_dataset(self, results):
-        board = L.dataset_boards(L.build())["asap"]
+        board = L.build()["datasets"]["asap"]
         ranks = [(e["rank"], e["submission"], e["median_b"]) for e in board["entries"]]
         assert ranks == [(1, "demo-midi", 0.0), (2, "asap-only", 0.1)]
-
-    def test_a_board_row_carries_the_dataset_columns_not_the_headline(self, results):
-        entry = L.dataset_boards(L.build())["batik"]["entries"][0]
-        assert entry["n_pieces"] == 2
-        assert entry["tracking_rate"] == 0.5
-        assert "datasets" not in entry
-
-    def test_a_board_row_keeps_its_place_on_the_whole_fold(self, results):
-        """First on asap, second overall: the two entries tie on the headline
-        and the tie breaks on name, which is exactly what the column exposes."""
-        entry = L.dataset_boards(L.build())["asap"]["entries"][0]
-        assert entry["submission"] == "demo-midi"
-        assert entry["rank"] == 1
-        assert entry["overall_rank"] == 2
-        assert entry["details"] == "details/demo-midi.json"
-        assert "overall_rank" in L.DATASET_CSV_COLUMNS
 
     def test_write_produces_a_pair_per_dataset_and_removes_stale_ones(self, results):
         stale = results / "leaderboard-winterreise.json"
@@ -190,19 +175,10 @@ class TestDatasetBoards:
         assert (results / "leaderboard-batik.csv").exists()
         assert not stale.exists()
         assert "leaderboard-asap.csv" in written
-        header = (results / "leaderboard-asap.csv").read_text().splitlines()[0]
-        assert header.split(",")[:2] == ["rank", "overall_rank"]
         with (results / "leaderboard-asap.csv").open() as handle:
             rows = list(csv.DictReader(handle))
         assert "accuracy_b" not in rows[0]
         assert float(rows[0]["accuracy_0.5b"]) == 1.0
-
-    def test_the_index_row_carries_the_per_dataset_columns(self, results):
-        L.write(L.build())
-        board = json.loads((results / "leaderboard.json").read_text())
-        entry = next(e for e in board["entries"] if e["submission"] == "demo-midi")
-        assert entry["datasets"]["batik"]["accuracy_0.5b"] is not None
-        assert entry["datasets"]["batik"]["smoothness"] is not None
 
 
 class TestTheDetailFile:
@@ -337,9 +313,9 @@ class TestPublishedJsonIsStrict:
         assert L.without_nan(value) == {"a": [None, 1.0], "b": {"c": None}}
 
     def test_a_nan_skewness_does_not_reach_the_published_files(self, results):
-        record_path = results / "submissions" / "demo-midi" / "metrics.json"
+        record_path = results / "submissions" / "demo-midi-batik" / "metrics.json"
         record = json.loads(record_path.read_text())
-        record["datasets"]["batik"]["summary_tracked"]["skewness"] = float("nan")
+        record["summary_tracked"]["skewness"] = float("nan")
         record_path.write_text(json.dumps(record))
         L.write(L.build())
         assert "NaN" not in (results / "leaderboard.json").read_text()

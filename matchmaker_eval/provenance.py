@@ -27,6 +27,7 @@ the benchmark commit changes with every results commit. The bytes that were
 actually read are what decide the numbers, so they are what is hashed.
 """
 
+import csv
 import hashlib
 import inspect
 import json
@@ -34,7 +35,7 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Iterable, Optional
 
-from matchmaker_eval.folds import REPO_ROOT
+from matchmaker_eval.folds import FOLD_COLUMNS, FoldError, REPO_ROOT, fold_path
 
 #: Bumped whenever the set of components, or how one is computed, changes.
 SCHEME = "ek1"
@@ -190,3 +191,20 @@ def evaluation_record(code: dict, pieces: list) -> dict:
     components = {**code, "data_sha256": data_sha256(pieces)}
     components = {name: components.get(name) for name in COMPONENTS}
     return {"key": evaluation_key(components), "components": components}
+
+
+def dataset_fold_sha256(fold: str, dataset: str) -> Optional[str]:
+    """SHA-256 over the fold CSV rows belonging to ``dataset``."""
+    try:
+        path = fold_path(fold)
+    except FoldError:
+        return None
+    with open(path, newline="") as handle:
+        rows = [
+            row for row in csv.DictReader(handle)
+            if (row.get("dataset") or "").strip() == dataset
+        ]
+    if not rows:
+        return None
+    lines = ["\t".join((row.get(col) or "").strip() for col in FOLD_COLUMNS) for row in rows]
+    return _digest_lines(lines)
