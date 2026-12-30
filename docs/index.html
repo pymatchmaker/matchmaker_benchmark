@@ -212,6 +212,13 @@
     border-color: var(--accent);
     color: var(--accent);
   }
+  .chip-sep {
+    width: 1px;
+    height: 18px;
+    align-self: center;
+    background: var(--rule-firm);
+    margin: 0 2px;
+  }
 
   /* ── Table ────────────────────────────────────────────────────────────── */
   .table-wrap {
@@ -736,6 +743,14 @@
         <dd>Audio from the MIDI replayed on a Disklavier <a href="#ref-4">[4]</a>.</dd>
         <dt><a href="https://github.com/CPJKU/vienna4x22">Vienna4x22</a></dt>
         <dd>The original recordings <a href="#ref-5">[5]</a>.</dd>
+        <dt><a href="https://github.com/stefan-balke/choralebricks">ChoraleBricks</a></dt>
+        <dd>Modular multitrack wind ensemble recordings (audio only) <a href="#ref-6">[6]</a>.</dd>
+        <dt><a href="https://zenodo.org/records/21082251">KRAISLER</a></dt>
+        <dd>Piano and violin duet recordings (audio only) <a href="#ref-7">[7]</a>.</dd>
+        <dt><a href="https://datadryad.org/dataset/doi:10.5061/dryad.ng3r749">URMP</a></dt>
+        <dd>Multitrack chamber music recordings (audio only) <a href="#ref-8">[8]</a>.</dd>
+        <dt><a href="https://zenodo.org/records/4122060">Schubert Winterreise</a></dt>
+        <dd>Voice and piano recordings (audio only) <a href="#ref-9">[9]</a>.</dd>
       </dl>
     </section>
     <section>
@@ -771,6 +786,25 @@
           score to musicological annotations,” in <i>Proc. ISMIR</i>, 2023.</dd>
         <dt id="ref-5">[5]</dt>
         <dd>W. Goebl, “The Vienna 4x22 piano corpus,” 1999.</dd>
+        <dt id="ref-6">[6]</dt>
+        <dd>S. Balke, A. Berndt, and M. Müller, “ChoraleBricks: A modular multitrack
+          dataset for wind music research,” <i>Trans. Int. Soc. Music Inf. Retr.</i>,
+          vol. 8, no. 1, pp. 39–54, 2025.</dd>
+        <dt id="ref-7">[7]</dt>
+        <dd>H. Kim, J. Park, S. Lee, T. Kwon, S. Won, and J. Nam, “KRAISLER: A
+          multi-track dataset of piano and violin duet recordings for music
+          information retrieval research,” <i>Trans. Int. Soc. Music Inf. Retr.</i>,
+          2026.</dd>
+        <dt id="ref-8">[8]</dt>
+        <dd>B. Li, X. Liu, K. Dinesh, Z. Duan, and G. Sharma, “Creating a multitrack
+          classical music performance dataset for multimodal music analysis:
+          Challenges, insights, and applications,” <i>IEEE Trans. Multimedia</i>,
+          vol. 21, no. 2, pp. 522–535, 2018.</dd>
+        <dt id="ref-9">[9]</dt>
+        <dd>C. Weiss, F. Zalkow, V. Arifi-Müller, M. Müller, H. V. Koops, A. Volk,
+          and H. G. Grohganz, “Schubert Winterreise dataset: A multimodal scenario
+          for music analysis,” <i>J. Comput. Cult. Herit.</i>, vol. 14, no. 2,
+          pp. 1–18, 2021.</dd>
       </dl>
     </section>
   </footer>
@@ -807,7 +841,7 @@ const METRIC_GROUPS = [
   ["Processing time", () => true],
 ];
 
-let entries = [];
+let boardsByDataset = {};
 let source = "reference";
 let input = "all";
 // The dataset whose pieces the board shows; set to the first one on load.
@@ -816,8 +850,22 @@ let sort = { key: "tracking_rate", dir: "desc" };
 
 const el = (id) => document.getElementById(id);
 
-const DATASET_NAMES = { asap: "ASAP", batik: "Batik-plays-Mozart", vienna: "Vienna4x22" };
-const datasetName = (dataset) => DATASET_NAMES[dataset] || dataset;
+const DATASET_NAMES = {
+  asap: "ASAP",
+  batik: "Batik-plays-Mozart",
+  vienna: "Vienna4x22",
+  chorale: "ChoraleBricks",
+  kraisler: "KRAISLER",
+  urmp: "URMP",
+  winterreise: "Winterreise",
+};
+const datasetName = (name) => DATASET_NAMES[name] || name;
+const activeBoard = () => boardsByDataset[dataset] || null;
+const activeEntries = () => activeBoard()?.entries || [];
+const isAudioOnly = (name) => {
+  const types = boardsByDataset[name]?.input_types || [];
+  return types.length === 1 && types[0] === "audio";
+};
 
 function escapeHtml(text) {
   return String(text ?? "").replace(/[&<>"']/g, (c) => ({
@@ -1049,18 +1097,19 @@ function plotError(detail, piece, other, otherDetail, width) {
 const detailCache = new Map();
 
 async function loadDetail(entry) {
-  if (detailCache.has(entry.submission)) return detailCache.get(entry.submission);
+  const key = entry.details || entry.submission;
+  if (detailCache.has(key)) return detailCache.get(key);
   for (const base of SOURCES) {
     try {
       const response = await fetch(base + entry.details);
       if (response.ok) {
         const data = await response.json();
-        detailCache.set(entry.submission, data);
+        detailCache.set(key, data);
         return data;
       }
     } catch (error) { /* try the next location */ }
   }
-  detailCache.set(entry.submission, null);
+  detailCache.set(key, null);
   return null;
 }
 
@@ -1099,6 +1148,18 @@ function flatSummary(summary) {
 }
 
 function datasetRows(detail, pool) {
+  if (detail.dataset && Object.keys(detail.datasets || {}).length <= 1) {
+    return Object.entries(boardsByDataset).flatMap(([name, board]) => {
+      const row = (board.entries || []).find(
+        (e) => e.submission === detail.submission && e.input_type === detail.input_type
+      );
+      if (!row) return [];
+      const metrics = name === detail.dataset
+        ? flatSummary(detail.overall?.[`summary_${pool}`])
+        : flatSummary(row);
+      return [{ name, n_pieces: row.n_pieces, n_tracked: row.n_tracked, metrics }];
+    });
+  }
   const rows = Object.entries(detail.datasets || {}).map(([name, block]) => ({ name, block }));
   if (detail.overall) rows.push({ name: "all datasets", block: detail.overall, total: true });
   return rows.map(({ name, block, total }) => ({
@@ -1271,9 +1332,8 @@ async function fillDetail(entry, container, boardDataset = null) {
     return;
   }
 
-  // Only entries on the same input type are comparable: a MIDI and an audio
-  // follower are not solving the same problem.
-  const comparable = entries.filter(
+  // Only entries on the same dataset and input type are comparable.
+  const comparable = activeEntries().filter(
     (e) => e.input_type === detail.input_type && e.submission !== detail.submission
   );
   const state = {
@@ -1316,7 +1376,7 @@ async function fillDetail(entry, container, boardDataset = null) {
 
   function renderPieces(host, other, otherDetail) {
     const shown = detail.pieces.filter((p) => state.dataset === null || p.dataset === state.dataset).length;
-    const filter = state.dataset === null ? "" : `
+    const filter = state.dataset === null || shown === detail.pieces.length ? "" : `
       <div class="filter-bar">
         <span><b>${escapeHtml(datasetName(state.dataset))}</b> · ${shown} of ${detail.pieces.length} pieces</span>
         <button class="dtab" data-clear-dataset>show all pieces</button>
@@ -1326,7 +1386,7 @@ async function fillDetail(entry, container, boardDataset = null) {
       pieceTable(detail, other, state) +
       '<div data-piece-view><p class="plot-hint">Click a piece to draw its alignment against the ground truth.</p></div>';
     container.querySelector('.dtab[data-tab="pieces"]').textContent =
-      state.dataset === null ? "All pieces" : `Pieces · ${state.dataset}`;
+      state.dataset === null ? "All pieces" : `Pieces · ${datasetName(state.dataset)}`;
 
     host.querySelector("[data-clear-dataset]")?.addEventListener("click", () => {
       state.dataset = null;
@@ -1391,7 +1451,14 @@ async function fillDetail(entry, container, boardDataset = null) {
     });
     host.querySelectorAll("table.datasets tbody tr[data-dataset]").forEach((row) => {
       row.addEventListener("click", () => {
-        state.dataset = row.dataset.dataset || null;
+        const picked = row.dataset.dataset || null;
+        if (detail.dataset && picked && picked !== detail.dataset) {
+          dataset = picked;
+          renderDatasetChips();
+          render();
+          return;
+        }
+        state.dataset = picked;
         state.selected = null;
         renderPieces(panels.pieces, other, otherDetail);
         renderDatasets(host, other, otherDetail);
@@ -1417,7 +1484,7 @@ async function fillDetail(entry, container, boardDataset = null) {
   const picker = container.querySelector("[data-compare]");
   const compareBody = container.querySelector("[data-compare-body]");
   picker.addEventListener("change", async () => {
-    const chosen = entries.find((e) => e.submission === picker.value);
+    const chosen = comparable.find((e) => e.submission === picker.value);
     if (!chosen) {
       compareBody.innerHTML = '<p class="plot-hint">Pick a method to compare against.</p>';
       renderPieces(panels.pieces, null, null);
@@ -1557,8 +1624,8 @@ function boardHead(inputType) {
 
 function datasetBoards(shown) {
   const name = dataset;
-  const rows = shown.filter((e) => e.datasets?.[name])
-    .map((e) => alignmentRates({ ...e, ...e.datasets[name], whole: e }))
+  const rows = shown
+    .map((e) => alignmentRates(e.datasets?.[name] ? { ...e, ...e.datasets[name], whole: e } : e))
     .map((row) => (row.frozen_amt ? { ...row, rtf: null } : row));
   if (!rows.length) return "";
   const boards = Object.keys(AR_TOLERANCES).map((inputType) => {
@@ -1577,12 +1644,40 @@ function datasetBoards(shown) {
     </section>`;
 }
 
+function renderDatasetChips() {
+  const all = Object.keys(boardsByDataset).sort();
+  const multi = all.filter((name) => !isAudioOnly(name));
+  const audioOnly = all.filter((name) => isAudioOnly(name));
+  const showAudioOnly = input === "audio" && audioOnly.length > 0;
+  const visible = showAudioOnly ? [...multi, ...audioOnly] : multi;
+  if (!visible.includes(dataset)) dataset = visible[0] || null;
+  const chipButton = (name) => `
+    <button class="chip" data-dataset="${escapeHtml(name)}" aria-pressed="${name === dataset}">${
+      escapeHtml(datasetName(name))}</button>`;
+  const sep = showAudioOnly && multi.length
+    ? '<span class="chip-sep" role="separator" aria-hidden="true"></span>' : "";
+  el("dataset-chips").innerHTML =
+    multi.map(chipButton).join("") + sep + (showAudioOnly ? audioOnly.map(chipButton).join("") : "");
+  document.querySelectorAll("[data-dataset]").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      dataset = chip.dataset.dataset;
+      press("[data-dataset]", chip);
+      render();
+    });
+  });
+}
+
 function render() {
   const empty = el("empty");
-  const shown = entries.filter(
+  const board = activeBoard();
+  const currentEntries = board?.entries || [];
+  renderProvenance(board);
+  renderEarlier(board);
+  const shown = currentEntries.filter(
     (e) => (source === "all" || e.kind === source) && (input === "all" || e.input_type === input)
   );
-  el("dataset-boards").innerHTML = datasetBoards(shown);
+  const boardHtml = datasetBoards(shown);
+  el("dataset-boards").innerHTML = boardHtml;
   document.querySelectorAll("table.board th[data-key]").forEach((th) => {
     if (th.dataset.key === sort.key) {
       th.setAttribute("aria-sort", sort.dir === "asc" ? "ascending" : "descending");
@@ -1598,16 +1693,17 @@ function render() {
       : tiebreak ? "Tie-break: lower mean beat error first" : "";
   });
 
-  empty.hidden = shown.length > 0;
-  if (!shown.length) {
-    empty.textContent = entries.length
+  empty.hidden = Boolean(boardHtml);
+  if (!boardHtml) {
+    empty.textContent = currentEntries.length
       ? "Nothing matches this filter yet."
-      : "Nothing has been evaluated on the eval fold yet.";
+      : "Nothing has been evaluated for this dataset yet.";
   }
   wireRows();
 }
 
 function wireRows() {
+  const currentEntries = activeEntries();
   document.querySelectorAll("tr.entry").forEach((row) => {
     const toggle = () => {
       const detail = row.nextElementSibling;
@@ -1617,7 +1713,7 @@ function wireRows() {
       row.setAttribute("aria-expanded", String(!open));
       if (!open) {
         const body = detail.querySelector("[data-detail-body]");
-        const entry = entries.find((e) => e.submission === row.dataset.key);
+        const entry = currentEntries.find((e) => e.submission === row.dataset.key);
         if (entry && body && !body.dataset.loaded) {
           body.dataset.loaded = "1";
           fillDetail(entry, body, row.closest("section.dataset-board")?.dataset.dataset || null);
@@ -1667,6 +1763,7 @@ document.querySelectorAll("[data-input]").forEach((chip) => {
   chip.addEventListener("click", () => {
     input = chip.dataset.input;
     press("[data-input]", chip);
+    renderDatasetChips();
     render();
   });
 });
@@ -1741,36 +1838,50 @@ async function showVersions() {
 }
 showVersions();
 
-loadBoard().then((board) => {
+function prepareEntries(list) {
+  (list || []).forEach((e) => {
+    e.tracker_id = e.kind === "reference" ? e.method : e.submission;
+    e.frozen_amt = e.method?.startsWith("amt-") || false;
+  });
+  return list || [];
+}
+
+function normalizeBoards(board) {
+  if (board.datasets) {
+    Object.values(board.datasets).forEach((ds) => prepareEntries(ds.entries));
+    return board.datasets;
+  }
+  // Legacy v0.1.0 snapshot format (versions/v0.1.0/): entries hold a nested `datasets` map.
+  const list = prepareEntries(board.entries);
+  const names = [...new Set(list.flatMap((e) => Object.keys(e.datasets || {})))].sort();
+  const out = {};
+  names.forEach((name) => {
+    const dsEntries = list.filter((e) => e.datasets?.[name]);
+    out[name] = {
+      dataset: name,
+      fold: board.fold,
+      n_pieces: dsEntries[0]?.datasets[name]?.n_pieces || 0,
+      input_types: [...new Set(dsEntries.map((e) => e.input_type))].sort(),
+      generated: board.generated,
+      evaluation_keys: board.evaluation_keys || {},
+      entries: dsEntries,
+      earlier_conditions: board.earlier_conditions || [],
+    };
+  });
+  return out;
+}
+
+function renderProvenance(board) {
   if (!board) {
-    const empty = el("empty");
-    empty.hidden = false;
-    empty.textContent = "Could not load leaderboard.json.";
+    el("provenance").innerHTML = "";
     return;
   }
-  entries = board.entries || [];
-  // A tracker is identified by its own key: the matchmaker method for a
-  // reference, the submission's folder name otherwise.
-  entries.forEach((e) => { e.tracker_id = e.kind === "reference" ? e.method : e.submission; });
-  // Followers replaying frozen AMT output: their RTF leaves out the transcription.
-  entries.forEach((e) => { e.frozen_amt = e.method?.startsWith("amt-") || false; });
-  const pieces = entries.length ? entries[0].n_pieces : 0;
-  const datasets = [...new Set(entries.flatMap((e) => Object.keys(e.datasets || {})))].sort();
-  dataset = datasets[0] || null;
-  el("dataset-chips").innerHTML = datasets.map((name) => `
-    <button class="chip" data-dataset="${escapeHtml(name)}" aria-pressed="${name === dataset}">${
-      escapeHtml(datasetName(name))}</button>`).join("");
-  document.querySelectorAll("[data-dataset]").forEach((chip) => {
-    chip.addEventListener("click", () => {
-      dataset = chip.dataset.dataset;
-      press("[data-dataset]", chip);
-      render();
-    });
-  });
+  const boardEntries = board.entries || [];
+  const pieces = board.n_pieces || (boardEntries.length ? boardEntries[0].n_pieces : 0);
   el("provenance").innerHTML = [
     ["fold", board.fold],
     ["pieces", pieces],
-    ["entries", entries.length],
+    ["entries", boardEntries.length],
     ["generated", (board.generated || "").replace("T", " ").replace("+00:00", " UTC")],
   ].map(([k, v]) => `<span>${k} <b>${escapeHtml(v)}</b></span>`).join("")
     // One key per input type: MIDI and audio stream different files.
@@ -1778,10 +1889,12 @@ loadBoard().then((board) => {
       `<span>${inputType === "midi" ? "MIDI" : escapeHtml(inputType)} key <b><a href="archive/${encodeURIComponent(key)}/leaderboard.json"
            title="the archived table for this key"><code>${escapeHtml(key)}</code></a></b></span>`
     ).join("");
+}
 
+function renderEarlier(board) {
   // Rows scored under other conditions are listed, never ranked against the
   // rest: their numbers are not comparable until they are re-run.
-  const earlier = board.earlier_conditions || [];
+  const earlier = board?.earlier_conditions || [];
   el("earlier").hidden = earlier.length === 0;
   el("earlier").innerHTML = earlier.length ? `
     <h2>Not ranked: scored under earlier conditions</h2>
@@ -1794,6 +1907,23 @@ loadBoard().then((board) => {
         evaluated ${escapeHtml((e.evaluated || "").slice(0, 10))};
         changed since: ${escapeHtml((e.evaluation_changed || []).join(", ") || "recorded before keys existed")}</li>`).join("")}
     </ul>` : "";
+}
+
+loadBoard().then((board) => {
+  if (!board) {
+    const empty = el("empty");
+    empty.hidden = false;
+    empty.textContent = "Could not load leaderboard.json.";
+    return;
+  }
+  boardsByDataset = normalizeBoards(board);
+  const all = Object.keys(boardsByDataset);
+  if (all.length && all.every((name) => isAudioOnly(name))) {
+    input = "audio";
+    const audioChip = document.querySelector('[data-input="audio"]');
+    if (audioChip) press("[data-input]", audioChip);
+  }
+  renderDatasetChips();
   render();
 });
 </script>

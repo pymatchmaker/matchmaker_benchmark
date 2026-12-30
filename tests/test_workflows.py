@@ -485,19 +485,23 @@ class TestReleasedResults:
     """A release replaces the entries it brings and keeps a site-ready snapshot."""
 
     def test_a_staged_entry_replaces_only_itself(self, tmp_path):
-        from matchmaker_eval.release_results import stage_piano
+        import json
+        from matchmaker_eval.dataset_results import stage_by_dataset
 
         source = tmp_path / "source" / "method-midi"
         source.mkdir(parents=True)
-        (source / "metrics.json").write_text("new")
+        (source / "metrics.json").write_text(json.dumps({
+            "submission": "method-midi", "fold": "eval",
+            "pieces": [{"index": 0, "piece_id": "asap/a", "dataset": "asap"}],
+        }))
         published = tmp_path / "published" / "submissions"
-        for name in ("method-midi", "other-midi"):
+        for name in ("method-midi-asap", "other-midi-asap"):
             (published / name).mkdir(parents=True)
-            (published / name / "metrics.json").write_text("previous")
+            (published / name / "metrics.json").write_text('{"old": true}')
 
-        assert stage_piano(source.parent, tmp_path / "published") == ["method-midi"]
-        assert (published / "method-midi" / "metrics.json").read_text() == "new"
-        assert (published / "other-midi" / "metrics.json").read_text() == "previous"
+        assert stage_by_dataset(source.parent, tmp_path / "published") == ["method-midi-asap"]
+        assert json.loads((published / "method-midi-asap" / "metrics.json").read_text())["dataset"] == "asap"
+        assert json.loads((published / "other-midi-asap" / "metrics.json").read_text()) == {"old": True}
 
     def test_the_site_builds_from_a_snapshot(self, tmp_path, monkeypatch):
         import build_site
@@ -520,9 +524,10 @@ class TestReleasedResults:
 
         with pytest.raises(ValueError, match="first release needs a tag"):
             R.publish("test/repo", "", ["1"], [], tmp_path)
-        keys = {"midi": "ek1-aaa", "audio": "ek1-bbb"}
-        assert R.changed_keys(keys, dict(keys)) == []
-        assert R.changed_keys(keys, {**keys, "audio": "ek1-ccc"}) == ["audio"]
+        keys = {"asap": {"midi": "ek1-aaa", "audio": "ek1-bbb"}}
+        assert R.changed_keys(keys, {"asap": dict(keys["asap"])}) == []
+        assert R.changed_keys(keys, {"asap": {**keys["asap"], "audio": "ek1-ccc"}}) == ["asap/audio"]
+        assert R.changed_keys({"midi": "ek1-aaa"}, {"midi": "ek1-bbb"}) == ["midi"]
 
     @pytest.mark.parametrize("status,conclusion", [("in_progress", None), ("completed", "failure"),
                                                   ("completed", "cancelled")])

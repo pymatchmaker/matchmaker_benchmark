@@ -209,6 +209,7 @@ def export(run_dir: Path, include_paths: bool = True) -> dict:
 
     return {
         "submission": metrics["submission"],
+        **({"dataset": metrics["dataset"]} if metrics.get("dataset") else {}),
         "name": metrics.get("metadata", {}).get("name", metrics["submission"]),
         "kind": metrics.get("kind", "submission"),
         "method": metrics.get("method", ""),
@@ -324,7 +325,9 @@ def main():
         if metrics.get("fold") != args.fold or metrics.get("partial"):
             continue
         detail = export(metrics_path.parent, include_paths=not args.no_paths)
-        out = DETAILS_DIR / f"{detail['submission']}.json"
+        dataset = metrics.get("dataset")
+        stem = f"{detail['submission']}-{dataset}" if dataset else detail["submission"]
+        out = DETAILS_DIR / f"{stem}.json"
         # An entry evaluated by another workflow run has no path files here;
         # rebuilt from metrics.json alone, its detail would lose every plot.
         note = ""
@@ -334,7 +337,7 @@ def main():
         current.add(out.name)
         size = out.stat().st_size / 1e6
         print(
-            f"{detail['submission']:24} {len(detail['pieces']):>3} pieces, "
+            f"{stem:30} {len(detail['pieces']):>3} pieces, "
             f"{len(detail['datasets'])} dataset(s), {size:.1f} MB{note}"
         )
         written += 1

@@ -46,7 +46,7 @@ from datetime import datetime, timezone
 
 from matchmaker.utils.eval import TOLERANCES_IN_BEATS
 
-from matchmaker_eval.folds import LEADERBOARD_FOLD, REPO_ROOT, RESULTS_DIR
+from matchmaker_eval.folds import LEADERBOARD_FOLD, RESULTS_DIR
 from matchmaker_eval.provenance import SHARED_COMPONENTS
 from matchmaker_eval.retract import read_retractions
 from matchmaker_eval.submission import read_descriptions
@@ -81,36 +81,8 @@ CSV_COLUMNS = [
     "evaluation_key",
 ]
 
-#: The per-dataset CSV adds where the entry stands on the whole fold, so a
-#: table cut from one dataset never hides that the ranking there is partial.
-DATASET_CSV_COLUMNS = CSV_COLUMNS[:1] + ["overall_rank"] + CSV_COLUMNS[1:]
-
-#: Who the entry is: the same on every row that describes it.
-IDENTITY_COLUMNS = (
-    "submission",
-    "kind",
-    "method",
-    "estimated_bpm",
-    "name",
-    "authors",
-    "affiliation",
-    "url",
-    "citation_url",
-    "description",
-    "input_type",
-)
-
-#: Where the numbers came from: also the same on every row of an entry.
-PROVENANCE_COLUMNS = (
-    "evaluated",
-    "fold",
-    "fold_sha256",
-    "evaluation_key",
-    "matchmaker",
-    "matchmaker_commit",
-    "benchmark_commit",
-    "details",
-)
+#: The combined CSV includes the dataset name for each per-dataset row.
+COMBINED_CSV_COLUMNS = ["dataset", *CSV_COLUMNS]
 
 #: Where a leaderboard is kept once published under an evaluation key, inside
 #: the results directory. A key's directory is rewritten while the key is
@@ -157,22 +129,17 @@ def citation_url(metrics: dict) -> str:
 
 
 def row_from_metrics(metrics: dict) -> dict:
-    """Flatten one metrics.json into a leaderboard row."""
+    """Flatten one per-dataset metrics.json into a leaderboard row."""
     metadata = metrics.get("metadata", {})
     authors = metadata.get("authors") or []
+    dataset = metrics.get("dataset")
+    detail_stem = f"{metrics['submission']}-{dataset}" if dataset else metrics["submission"]
 
     return {
         "submission": metrics["submission"],
-        # "submission" (a community entry) or "reference" (a method that ships
-        # with matchmaker). Both are ranked in one table — the point of a
-        # reference row is to show what a submission has to beat — but the
-        # website labels them so they are not confused.
+        **({"dataset": dataset} if dataset else {}),
         "kind": metrics.get("kind", "submission"),
         "method": metrics.get("method", ""),
-        # The follower was given the performance's tempo rather than the
-        # score's notated one. Shown with an asterisk: it is a different task
-        # from following a performance blind, and the two must not be read as
-        # one ranking without the difference being visible.
         "estimated_bpm": bool(metrics.get("estimated_bpm", False)),
         "name": metadata.get("name", metrics["submission"]),
         "authors": ", ".join(str(a) for a in authors),
@@ -190,15 +157,7 @@ def row_from_metrics(metrics: dict) -> dict:
         "matchmaker": metrics.get("environment", {}).get("matchmaker", ""),
         "matchmaker_commit": metrics.get("environment", {}).get("matchmaker_commit", ""),
         "benchmark_commit": metrics.get("environment", {}).get("benchmark_commit", ""),
-        # Per-piece rows and alignment paths, written by export_details.py and
-        # loaded by the page only when someone opens this row.
-        "details": f"details/{metrics['submission']}.json",
-        # The headline columns again, once per dataset. A few hundred bytes
-        # each, so the index answers "how does it do on asap" by itself.
-        "datasets": {
-            name: metric_columns(block)
-            for name, block in sorted(metrics.get("datasets", {}).items())
-        },
+        "details": f"details/{detail_stem}.json",
     }
 
 
@@ -213,13 +172,11 @@ def sort_key(row: dict):
 
 
 def collect(results_dir: Path = None, fold: str = LEADERBOARD_FOLD):
-    """Read every metrics.json for ``fold`` and return ranked rows."""
-    # Resolved at call time, like the paths write() uses, so a test can point
-    # the whole module at a scratch results/ tree.
+    """Read every per-dataset metrics.json for ``fold`` -> ``({dataset: [rows]}, skipped)``."""
     results_dir = SUBMISSION_RESULTS if results_dir is None else results_dir
-    rows, skipped = [], []
+    by_dataset, skipped = {}, []
     if not results_dir.exists():
-        return rows, skipped
+        return by_dataset, skipped
 
     for path in sorted(results_dir.glob("*/metrics.json")):
         try:
@@ -240,49 +197,13 @@ def collect(results_dir: Path = None, fold: str = LEADERBOARD_FOLD):
         if "smoothness" not in summary or "accuracy_b" in summary:
             skipped.append(f"{path}: previous metric format — re-evaluate this entry")
             continue
-        rows.append(row_from_metrics(metrics))
+        dataset = metrics.get("dataset")
+        if not dataset:
+            skipped.append(f"{path}: missing top-level 'dataset' — stage with dataset_results.py")
+            continue
+        by_dataset.setdefault(dataset, []).append(row_from_metrics(metrics))
 
-    rows.sort(key=sort_key)
-    for rank, row in enumerate(rows, 1):
-        row["rank"] = rank
-    return rows, skipped
-
-
-def dataset_boards(leaderboard: dict) -> dict:
-    """One leaderboard per dataset, cut from the rows of the main one.
-
-    An entry appears on a dataset's board when its run covered that dataset,
-    with the dataset's columns in place of the headline ones and a fresh rank
-    within the dataset. ``overall_rank`` keeps its place on the whole fold
-    visible, because a rank over thirty pieces is not the same claim as one
-    over the whole fold.
-    """
-    entries = {}
-    for row in leaderboard["entries"]:
-        for dataset, columns in row.get("datasets", {}).items():
-            entries.setdefault(dataset, []).append(
-                {
-                    **{key: row[key] for key in IDENTITY_COLUMNS},
-                    **columns,
-                    **{key: row[key] for key in PROVENANCE_COLUMNS},
-                    "overall_rank": row["rank"],
-                }
-            )
-
-    boards = {}
-    for dataset, rows in sorted(entries.items()):
-        rows.sort(key=sort_key)
-        for rank, row in enumerate(rows, 1):
-            row["rank"] = rank
-        boards[dataset] = {
-            "fold": leaderboard["fold"],
-            "dataset": dataset,
-            "generated": leaderboard["generated"],
-            "ranking": leaderboard["ranking"] + ", within this dataset",
-            "metrics": leaderboard["metrics"],
-            "entries": rows,
-        }
-    return boards
+    return by_dataset, skipped
 
 
 def split_by_conditions(rows: list) -> tuple:
@@ -354,14 +275,49 @@ def rank(rows: list) -> list:
 
 
 def build(fold: str = LEADERBOARD_FOLD) -> dict:
-    rows, skipped = collect(fold=fold)
-    conditions, rows, earlier = split_by_conditions(rows)
-    rank(rows)
-    earlier.sort(key=sort_key)
-    for row in earlier:
-        row["rank"] = None
-    # Published as part of the leaderboard: a result that was withdrawn is a
-    # fact about the ranking, and hiding it would make the history unreadable.
+    """Build per-dataset leaderboards and the unified top-level index."""
+    by_dataset, skipped = collect(fold=fold)
+    generated = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    ranking = "tracking_rate desc, then mean_b asc"
+    metrics_doc = {
+        "tracking_rate": "share of pieces followed to the end within tolerance",
+        "median_b": "median absolute beat error, pooled over tracked pieces",
+        "mean_b": "mean absolute beat error, pooled over tracked pieces",
+        **{key: "share of onsets within " + key.removeprefix("accuracy_") for key in ACCURACY_COLUMNS},
+        "smoothness": "mean SPARC smoothness across tracked pieces; higher is smoother",
+        "median_b_all": "median absolute beat error over every piece",
+        "rtf": "real-time factor: processing time / performance duration",
+        "estimated_bpm": "given the performance tempo rather than only the score tempo",
+        "evaluation_key": "hash of the conditions a row was scored under "
+        "(dataset fold rows, data files, scoring code, matchmaker sources, partitura); "
+        "rows are only ranked under the current key of their dataset and input type",
+    }
+
+    datasets = {}
+    evaluation_keys = {}
+    for dataset, rows in sorted(by_dataset.items()):
+        conditions, current, earlier = split_by_conditions(rows)
+        rank(current)
+        earlier.sort(key=sort_key)
+        for row in earlier:
+            row["rank"] = None
+        sample = current[0] if current else earlier[0]
+        ds_keys = {t: cond["key"] for t, cond in conditions.items()}
+        evaluation_keys[dataset] = ds_keys
+        datasets[dataset] = {
+            "dataset": dataset,
+            "fold": fold,
+            "n_pieces": sample.get("n_pieces", 0),
+            "input_types": sorted({row["input_type"] for row in current}),
+            "generated": generated,
+            "evaluation_keys": ds_keys,
+            "evaluation_conditions": {t: cond["components"] for t, cond in conditions.items()},
+            "ranking": ranking,
+            "metrics": metrics_doc,
+            "entries": current,
+            "earlier_conditions": earlier,
+        }
+
     retractions = [
         {
             "submission": r["submission"],
@@ -373,37 +329,13 @@ def build(fold: str = LEADERBOARD_FOLD) -> dict:
         for r in read_retractions()
     ]
     return {
+        "schema": 2,
         "fold": fold,
-        "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        # Every ranked entry was scored under the conditions of its input
-        # type. Cite its key with the numbers; results/archive/<key>/ keeps
-        # them.
-        "evaluation_keys": {
-            input_type: condition["key"] for input_type, condition in conditions.items()
-        },
-        "evaluation_conditions": {
-            input_type: condition["components"]
-            for input_type, condition in conditions.items()
-        },
-        "ranking": "tracking_rate desc, then mean_b asc",
-        "metrics": {
-            "tracking_rate": "share of pieces followed to the end within tolerance",
-            "median_b": "median absolute beat error, pooled over tracked pieces",
-            "mean_b": "mean absolute beat error, pooled over tracked pieces",
-            **{key: "share of onsets within " + key.removeprefix("accuracy_") for key in ACCURACY_COLUMNS},
-            "smoothness": "mean SPARC smoothness across tracked pieces; higher is smoother",
-            "median_b_all": "median absolute beat error over every piece",
-            "rtf": "real-time factor: processing time / performance duration",
-            "estimated_bpm": "given the performance tempo rather than only the score tempo",
-            "evaluation_key": "hash of the conditions a row was scored under "
-            "(fold, data files, scoring code, matchmaker sources, partitura); "
-            "rows are only ranked under the current key of their input type",
-        },
-        "entries": rows,
-        # Scored under other conditions than the entries above, so not ranked
-        # against them. Each carries its own key and the components that
-        # differ; re-running it moves it back into the ranking.
-        "earlier_conditions": earlier,
+        "generated": generated,
+        "evaluation_keys": evaluation_keys,
+        "ranking": ranking,
+        "metrics": metrics_doc,
+        "datasets": datasets,
         "skipped": skipped,
         "retracted": retractions,
     }
@@ -425,65 +357,57 @@ def without_nan(value):
     return value
 
 
-def write_pair(board: dict, json_path: Path, csv_path: Path, columns: list) -> None:
+def write_pair(board: dict, json_path: Path, csv_path: Path, columns: list, rows: list = None) -> None:
     json_path.write_text(json.dumps(without_nan(board), indent=2) + "\n")
     with open(csv_path, "w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=columns, extrasaction="ignore")
         writer.writeheader()
-        for row in board["entries"]:
+        for row in (board["entries"] if rows is None else rows):
             writer.writerow(row)
 
 
 def write(leaderboard: dict) -> list:
-    """Write the main leaderboard and one per dataset. Returns the file names.
-
-    A per-dataset file whose dataset no longer appears in any run is removed:
-    it would otherwise keep publishing a ranking nothing feeds any more.
-    """
+    """Write the unified index, one pair per dataset, and evaluation-key archives."""
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    write_pair(leaderboard, LEADERBOARD_JSON, LEADERBOARD_CSV, CSV_COLUMNS)
+    all_rows = [
+        {"dataset": ds, **row}
+        for ds, board in leaderboard["datasets"].items()
+        for row in board["entries"]
+    ]
+    write_pair(leaderboard, LEADERBOARD_JSON, LEADERBOARD_CSV, COMBINED_CSV_COLUMNS, rows=all_rows)
     written = [LEADERBOARD_JSON.name, LEADERBOARD_CSV.name]
 
-    for dataset, board in dataset_boards(leaderboard).items():
+    for dataset, board in leaderboard["datasets"].items():
         json_path, csv_path = dataset_paths(dataset)
-        write_pair(board, json_path, csv_path, DATASET_CSV_COLUMNS)
+        write_pair(board, json_path, csv_path, CSV_COLUMNS)
         written += [json_path.name, csv_path.name]
+        for input_type, key in board.get("evaluation_keys", {}).items():
+            if key:
+                written += archive(board, input_type)
 
     for stale in sorted(RESULTS_DIR.glob("leaderboard-*.*")):
         if stale.name not in written and stale.suffix in (".json", ".csv"):
             stale.unlink()
 
-    for input_type, key in leaderboard.get("evaluation_keys", {}).items():
-        if key:
-            written += archive(leaderboard, input_type)
     return written
 
 
-def archive(leaderboard: dict, input_type: str) -> list:
-    """Keep one input type's table under its evaluation key. Returns what was written.
-
-    ``results/archive/<key>/`` holds the entries of that key, ranked among
-    themselves: rewritten
-    while the key is current, untouched once a newer key takes over. A paper
-    that cites a key can therefore always point at the exact table it took
-    its numbers from, and a reader can check them against the conditions
-    recorded beside it. ``results/archive/index.json`` lists every key with
-    when it was first and last published.
-    """
-    key = leaderboard["evaluation_keys"][input_type]
-    conditions = leaderboard["evaluation_conditions"][input_type]
+def archive(dataset_board: dict, input_type: str) -> list:
+    """Keep one (dataset, input_type) table under its evaluation key."""
+    key = dataset_board["evaluation_keys"][input_type]
+    conditions = dataset_board["evaluation_conditions"][input_type]
     archive_dir = RESULTS_DIR / ARCHIVE_NAME
     index_path = archive_dir / "index.json"
     target = archive_dir / key
     target.mkdir(parents=True, exist_ok=True)
     board = {
-        **{k: leaderboard[k] for k in ("fold", "generated")},
+        **{k: dataset_board[k] for k in ("dataset", "fold", "generated")},
         "input_type": input_type,
         "evaluation_key": key,
         "evaluation_conditions": conditions,
-        **{k: leaderboard[k] for k in ("ranking", "metrics")},
+        **{k: dataset_board[k] for k in ("ranking", "metrics")},
         "entries": rank([
-            dict(row) for row in leaderboard["entries"] if row["input_type"] == input_type
+            dict(row) for row in dataset_board["entries"] if row["input_type"] == input_type
         ]),
     }
     write_pair(board, target / "leaderboard.json", target / "leaderboard.csv", CSV_COLUMNS)
@@ -495,12 +419,14 @@ def archive(leaderboard: dict, input_type: str) -> list:
     if entry is None:
         entry = {
             "key": key,
+            "dataset": dataset_board["dataset"],
             "input_type": input_type,
-            "first_published": leaderboard["generated"],
+            "first_published": dataset_board["generated"],
         }
         index.append(entry)
     entry.update({
-        "last_updated": leaderboard["generated"],
+        "dataset": dataset_board["dataset"],
+        "last_updated": dataset_board["generated"],
         "n_entries": len(board["entries"]),
         "conditions": conditions,
     })
@@ -511,47 +437,53 @@ def archive(leaderboard: dict, input_type: str) -> list:
 
 
 def render_table(leaderboard: dict) -> str:
-    entries = leaderboard["entries"]
-    if not entries:
+    datasets = leaderboard.get("datasets")
+    if not datasets and leaderboard.get("entries"):
+        datasets = {"": leaderboard}
+    if not datasets:
         return "(no submissions evaluated on the eval fold yet)"
+    blocks = []
+    any_tempo = False
     header = (
         f"{'#':>2}  {'entry':26} {'kind':10} {'in':5} {'track':>6} "
         f"{'beat_med':>9} {'smooth':>8}  {'(all pieces)':>12}"
     )
-    lines = [header, "-" * len(header)]
-    for row in entries:
+    for dataset, board in datasets.items():
+        lines = []
+        if dataset:
+            lines.append(f"\n== {dataset} ({board.get('n_pieces', '?')} pieces) ==")
+        lines += [header, "-" * len(header)]
+        for row in board["entries"]:
+            def fmt(value, width, digits=3):
+                return f"{'-':>{width}}" if value is None else f"{value:>{width}.{digits}f}"
 
-        def fmt(value, width, digits=3):
-            return f"{'-':>{width}}" if value is None else f"{value:>{width}.{digits}f}"
-
-        marked = row["submission"][:25] + "*" if row.get("estimated_bpm") else (
-            row["submission"][:26]
-        )
-        lines.append(
-            f"{row['rank']:>2}  {marked:26} {row['kind']:10} "
-            f"{row['input_type']:5} "
-            f"{row['tracking_rate']:>6.2f} "
-            f"{fmt(row.get('median_b'), 9)} {fmt(row.get('smoothness'), 8, 4)}  "
-            f"{fmt(row.get('median_b_all'), 12)}"
-        )
-    if any(row.get("estimated_bpm") for row in entries):
-        lines.append("")
-        lines.append(
-            "* given the performance's tempo, not just the score's notated one"
-        )
-    keys = leaderboard.get("evaluation_keys") or {}
-    if any(keys.values()):
-        lines.append("")
-        lines.append("evaluation key " + ", ".join(
-            f"{input_type} {key}" for input_type, key in keys.items() if key
-        ))
-    for row in leaderboard.get("earlier_conditions", []):
-        changed = ", ".join(row.get("evaluation_changed") or []) or "no key"
-        lines.append(
-            f"  not ranked: {row['submission']} (key {row.get('evaluation_key')}, "
-            f"differs in {changed}) — re-run it to rank it"
-        )
-    return "\n".join(lines)
+            if row.get("estimated_bpm"):
+                any_tempo = True
+            marked = row["submission"][:25] + "*" if row.get("estimated_bpm") else (
+                row["submission"][:26]
+            )
+            lines.append(
+                f"{row['rank']:>2}  {marked:26} {row['kind']:10} "
+                f"{row['input_type']:5} "
+                f"{row['tracking_rate']:>6.2f} "
+                f"{fmt(row.get('median_b'), 9)} {fmt(row.get('smoothness'), 8, 4)}  "
+                f"{fmt(row.get('median_b_all'), 12)}"
+            )
+        keys = board.get("evaluation_keys") or {}
+        if any(keys.values()):
+            lines.append("evaluation key " + ", ".join(
+                f"{input_type} {key}" for input_type, key in keys.items() if key
+            ))
+        for row in board.get("earlier_conditions", []):
+            changed = ", ".join(row.get("evaluation_changed") or []) or "no key"
+            lines.append(
+                f"  not ranked: {row['submission']} (key {row.get('evaluation_key')}, "
+                f"differs in {changed}) — re-run it to rank it"
+            )
+        blocks.append("\n".join(lines))
+    if any_tempo:
+        blocks.append("\n* given the performance's tempo, not just the score's notated one")
+    return "\n".join(blocks).lstrip("\n")
 
 
 def main():
@@ -575,12 +507,9 @@ def main():
             print("results/leaderboard.json does not exist")
             return 1
         committed = json.loads(LEADERBOARD_JSON.read_text())
-        for key in ("entries", "earlier_conditions", "retracted"):
-            if committed.get(key, [] if key != "entries" else None) != leaderboard[
-                key
-            ]:
-                print(f"results/leaderboard.json is out of date ({key}) — rebuild it.")
-                return 1
+        if committed.get("datasets") != leaderboard["datasets"] or committed.get("retracted") != leaderboard["retracted"]:
+            print("results/leaderboard.json is out of date — rebuild it.")
+            return 1
         print("leaderboard is up to date")
         return 0
 

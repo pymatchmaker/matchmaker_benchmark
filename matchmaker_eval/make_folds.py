@@ -45,7 +45,7 @@ import argparse
 import csv
 from collections import Counter, defaultdict
 
-from matchmaker_eval.folds import FOLD_DIR, REPO_ROOT, Piece, load_fold, write_fold
+from matchmaker_eval.folds import DATA_REPO_DATASETS, FOLD_DIR, REPO_ROOT, Piece, load_fold, write_fold
 
 METADATA_DIR = REPO_ROOT / "data"
 
@@ -463,7 +463,7 @@ def repo_pieces_for(fold: str) -> dict:
     )
 
     by_dataset = {}
-    for dataset in ("asap", "batik", "vienna"):
+    for dataset in DATA_REPO_DATASETS:
         try:
             path = fetch_metadata(dataset, fold=fold)
         except (FetchError, SystemExit):

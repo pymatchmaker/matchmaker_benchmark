@@ -16,6 +16,7 @@ import tempfile
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from matchmaker_eval.dataset_results import stage_by_dataset
 from matchmaker_eval.folds import REPO_ROOT, RESULTS_DIR
 
 SNAPSHOT = "benchmark-snapshot.zip"
@@ -69,18 +70,6 @@ def fetch(repo, release, destination):
         extract(work / SNAPSHOT, destination)
 
 
-def stage_piano(source, destination):
-    """Later selected runs replace their entries; other methods are retained."""
-    entries = []
-    for path in sorted(source.glob("*/metrics.json")):
-        target = destination / "submissions" / path.parent.name
-        if target.exists():
-            shutil.rmtree(target)
-        shutil.copytree(path.parent, target)
-        entries.append(path.parent.name)
-    return entries
-
-
 def snapshot(results, output):
     """Store website data and metrics; full paths stay in the original run ZIPs."""
     with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as bundle:
@@ -93,9 +82,23 @@ def snapshot(results, output):
             bundle.write(path, str(relative))
 
 
+def flatten_keys(keys: dict) -> dict:
+    """Flatten ``{dataset: {input_type: key}}`` (or legacy ``{input_type: key}``)."""
+    flat = {}
+    for outer, value in (keys or {}).items():
+        if isinstance(value, dict):
+            for inner, key in value.items():
+                flat[f"{outer}/{inner}"] = key
+        else:
+            flat[outer] = value
+    return flat
+
+
 def changed_keys(previous, current):
-    """Input types whose evaluation key in ``previous`` differs in ``current``."""
-    return sorted(t for t, key in previous.items() if current.get(t) != key)
+    """Keys present in ``previous`` whose value differs in ``current``."""
+    prev_flat = flatten_keys(previous)
+    curr_flat = flatten_keys(current)
+    return sorted(k for k, key in prev_flat.items() if curr_flat.get(k) != key)
 
 
 def publish(repo, tag, run_ids, records, destination):
@@ -114,12 +117,16 @@ def publish(repo, tag, run_ids, records, destination):
     if base:
         fetch(repo, base, destination)
         previous = json.loads((destination / "release.json").read_text())
+        for old in sorted((destination / "submissions").glob("*/metrics.json")):
+            if not json.loads(old.read_text()).get("dataset"):
+                shutil.rmtree(old.parent)
     else:
         destination.mkdir(parents=True)
         old_archive = REPO_ROOT / "results" / "archive"
         if old_archive.exists():
             shutil.copytree(old_archive, destination / "archive")
-    entry_sources = previous.get("entry_sources", {})
+    has_per_dataset_base = any(isinstance(v, dict) for v in previous.get("evaluation_keys", {}).values())
+    entry_sources = previous.get("entry_sources", {}) if has_per_dataset_base else {}
 
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
@@ -139,7 +146,7 @@ def publish(repo, tag, run_ids, records, destination):
                 if artifact["name"] == "benchmark-results-eval":
                     unpacked = work / str(artifact["id"])
                     extract(output, unpacked)
-                    for entry in stage_piano(unpacked, destination):
+                    for entry in stage_by_dataset(unpacked, destination):
                         entry_sources[entry] = run["id"]
             sources.append({"id": run["id"], "url": run["html_url"],
                             "benchmark_commit": run["head_sha"]})

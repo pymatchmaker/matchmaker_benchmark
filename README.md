@@ -97,8 +97,8 @@ change to what it measures arrives as a reviewable diff.
 | --- | ---: | --- | --- |
 | `example` | 1 | committed in `resources/` | smoke tests; no download |
 | `valid` | 20 | [`valid`](https://github.com/pymatchmaker/matchmaker-benchmark-data/tree/valid) | development and sweeps |
-| `eval` | 146 | [`eval`](https://github.com/pymatchmaker/matchmaker-benchmark-data/tree/eval) | the leaderboard, and nothing else |
-| `beyond_piano` | 343 | [`eval`](https://github.com/pymatchmaker/matchmaker-benchmark-data/tree/eval) | audio-only test corpora (ChoraleBricks, KRAISLER, URMP, Winterreise); not on the leaderboard |
+| `eval` | 146 MIDI / 489 audio | [`eval`](https://github.com/pymatchmaker/matchmaker-benchmark-data/tree/eval) | the leaderboard (ASAP, Batik, Vienna4x22 for MIDI & audio; ChoraleBricks, KRAISLER, URMP, Winterreise for audio) |
+| `beyond_piano` | 343 | [`eval`](https://github.com/pymatchmaker/matchmaker-benchmark-data/tree/eval) | audio-only non-piano subset (also included in `eval` for audio) |
 
 No performance appears in both `valid` and `eval`; CI checks it on every pull
 request (`make_folds.py --check`).

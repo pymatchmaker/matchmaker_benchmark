@@ -275,7 +275,7 @@ jobs:
           retention-days: 30
 
       - name: Stage the results for the preview
-        run: cp -a "results/ci/$FOLD/." results/submissions/
+        run: python matchmaker_eval/dataset_results.py stage "results/ci/$FOLD"
 
       - name: Export the per-piece detail
         run: python matchmaker_eval/export_details.py
